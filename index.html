@@ -2446,7 +2446,8 @@ function onHint(t) { $('onHint').textContent = t; }
 function onName() { return cleanName($('onName').value) || 'Player'; }
 
 function netProbe() {
-  if (!window.fetch || !/^https?:$/.test(location.protocol)) return;
+  // The server marks the page it serves; a plain web host or a saved file gets no request at all.
+  if (!window.fetch || !/^https?:$/.test(location.protocol) || !document.querySelector('meta[name="fuse-feud-server"]')) return;
   fetch('server-info', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(info => {
     if (!info || info.fuseFeud !== 1) return;
     net.offered = true; net.urls = Array.isArray(info.urls) ? info.urls : null;

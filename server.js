@@ -436,7 +436,11 @@ function onMessage(client, text) {
 let pageCache = null, pageTime = 0;
 function gamePage() {
   const stat = fs.statSync(GAME_FILE);
-  if (!pageCache || stat.mtimeMs !== pageTime) { pageCache = fs.readFileSync(GAME_FILE); pageTime = stat.mtimeMs; }
+  if (!pageCache || stat.mtimeMs !== pageTime) {
+    // The mark tells the page it came from this server, so it offers online play.
+    pageCache = Buffer.from(fs.readFileSync(GAME_FILE, 'utf8').replace('<head>', '<head>\n<meta name="fuse-feud-server" content="1">'));
+    pageTime = stat.mtimeMs;
+  }
   return pageCache;
 }
 function lanUrls() {
