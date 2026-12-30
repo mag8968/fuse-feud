@@ -665,7 +665,7 @@ const G = {
   items: new Array(N).fill(null), flameT: new Float32Array(N), flameOwner: new Int8Array(N).fill(-1), burn: new Float32Array(N),
   players: [], bombs: [], explosions: [], particles: [], texts: [], falling: [], flying: [],
   time: 0, round: 0, roundTime: 0, hail: false, hailElapsed: 0, hailTimer: 0,
-  serial: 0, nextId: 1, endTimer: -1, winner: null, countdown: 0, lastBeep: 0, goFlash: 0, alertT: 0, bannerT: 0, shake: 0,
+  serial: 0, nextId: 1, endTimer: -1, endAge: 0, winner: null, countdown: 0, lastBeep: 0, goFlash: 0, alertT: 0, bannerT: 0, shake: 0,
 };
 let settings = { slots: ['human', 'bot', 'bot', 'bot', 'off', 'off'], arena: 'shuffle', wins: 3, skills: ROSTER.map(() => 'normal'), keys: defaultKeys(), keyNames: {}, kv: KEYS_VERSION, looks: defaultLooks() };
 applyLooks();
@@ -1026,9 +1026,9 @@ function updateFlames(dt) {
   }
 }
 
-function updateHail(dt) {
+function updateHail(dt, drop) {
   G.hailElapsed += dt; G.hailTimer -= dt;
-  if (G.hailTimer <= 0) {
+  if (drop && G.hailTimer <= 0) {
     G.hailTimer = Math.max(0.09, 1.0 - G.hailElapsed * 0.04);
     const reach = Math.min(8, HAIL_RANGE + ((G.hailElapsed / 10) | 0));
     for (let tries = 0; tries < 14; tries++) {
@@ -1306,6 +1306,10 @@ function updateBot(p, dt) {
       ai.lob = -1;
     }
   }
+  if (!ai.path.length) { // nothing to do: stand in the middle of the tile, not leaning into the next one
+    const cx = Math.round(p.x), cy = Math.round(p.y);
+    if (Math.abs(p.x - cx) > 1e-3 || Math.abs(p.y - cy) > 1e-3) ai.path.push({ x: cx, y: cy });
+  }
   let rem = speedOf(p) * dt;
   while (rem > 1e-6 && ai.path.length) {
     const n = ai.path[0], ddx = n.x - p.x, ddy = n.y - p.y;
@@ -1378,11 +1382,24 @@ function updatePlayer(p, dt) {
   if (G.items[i]) pickup(p, i);
 }
 
+/* Fire catches a player on a burning tile, and also one who leans far enough out of
+   their own tile that their body is in the fire next door. Without the second part
+   two players caught by one blast could end with one of them untouched. */
+const HIT_REACH = 0.35; // share of a tile a body may lean towards a neighbour before that tile counts
+function reachOf(p, hot) { // the first tile under this body for which hot() holds, or -1
+  const rx = Math.round(p.x), ry = Math.round(p.y), ox = p.x - rx, oy = p.y - ry;
+  let j = idx(rx, ry);
+  if (hot(j)) return j;
+  if (Math.abs(ox) > HIT_REACH && hot(j = idx(rx + Math.sign(ox), ry))) return j;
+  if (Math.abs(oy) > HIT_REACH && hot(j = idx(rx, ry + Math.sign(oy)))) return j;
+  return -1;
+}
+const burning = j => G.flameT[j] > 0;
 function checkDeaths() {
   for (const p of G.players) {
     if (!p.alive || p.invuln > 0) continue;
-    const i = idx(Math.round(p.x), Math.round(p.y));
-    if (G.flameT[i] <= 0) continue;
+    const i = reachOf(p, burning);
+    if (i < 0) continue;
     if (p.shield) {
       p.shield = false; p.invuln = 1.3;
       burst(p.x * T + T / 2, p.y * T + T / 2, 10, ['#a5e8f0', '#fffdf5'], 150);
@@ -1465,6 +1482,13 @@ function startRound() {
   updateHud(true);
 }
 
+const END_WAIT_MAX = 5; // seconds; a survivor who keeps lighting kegs cannot hold the round open
+function survivorInReach() {
+  const s = G.players.find(p => p.alive);
+  if (!s) return false;
+  const dg = computeDanger(null, null);
+  return reachOf(s, j => dg[j] < Infinity || G.flameT[j] > 0) >= 0;
+}
 function finishRound() {
   const alive = G.players.filter(p => p.alive);
   G.winner = alive.length === 1 ? alive[0] : null;
@@ -1501,13 +1525,18 @@ function tick(dt) {
   if (G.state === 'playing') {
     G.roundTime -= dt;
     if (!G.hail && G.roundTime <= 0) { G.hail = true; G.alertT = 2.4; sfx('siren'); }
-    if (G.hail) updateHail(dt);
+    if (G.hail) updateHail(dt, G.endTimer < 0); // no new hail once the round is being decided
     for (const p of G.players) if (p.alive) updatePlayer(p, dt);
     updateBombs(dt); updateFlames(dt); updateFlying(dt); checkDeaths();
     let alive = 0;
     for (const p of G.players) if (p.alive) alive++;
-    if (alive <= 1 && G.endTimer < 0) G.endTimer = 1.1;
-    if (G.endTimer >= 0) { G.endTimer -= dt; if (G.endTimer <= 0) finishRound(); }
+    if (alive <= 1 && G.endTimer < 0) { G.endTimer = 1.1; G.endAge = 0; }
+    if (G.endTimer >= 0) {
+      // The round is called a moment after the last rival falls, but not while a lit keg
+      // still has the survivor in reach: outlive it to win, or the round is a draw.
+      G.endTimer -= dt; G.endAge += dt;
+      if (G.endTimer <= 0 && (G.endAge > END_WAIT_MAX || !survivorInReach())) finishRound();
+    }
   } else if (G.state === 'roundEnd') {
     updateBombs(dt); updateFlames(dt); updateFlying(dt);
     G.bannerT -= dt;
