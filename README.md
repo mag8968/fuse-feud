@@ -12,6 +12,51 @@ Graphics are drawn on a canvas and the sounds are synthesised in the browser.
 
 Open `index.html` in a browser.
 
+## Play across devices
+
+`server.js` lets several devices play in the same match. It needs
+[Node.js](https://nodejs.org) 18 or newer and nothing else: there are no packages
+to install.
+
+```bash
+node server.js
+```
+
+It prints two addresses: one for the computer it runs on and one for the other
+devices on the same network (Wi-Fi or cable). Then:
+
+1. Open the address in a browser on each device.
+2. On one device choose **Play online**, then **Create a room**. It shows a
+   four-letter code.
+3. On the others choose **Play online**, type the code and **Join**.
+4. Everyone picks a seat, a colour and an avatar. The device that made the room
+   is the host: it sets empty seats to bots or off, picks the arena and the
+   rounds, and starts the match.
+
+Each device steers one player with its own keyboard, or with the on-screen stick
+and keg button on a phone or tablet. Someone who leaves mid-match is replaced by
+a bot from the next round.
+
+The server runs the match itself by loading the game script out of `index.html`,
+so online rules are always the same as local ones. `node server.js --selftest`
+(or `npm test`) plays a few bot rounds without a browser to check that the two
+still fit together after a change.
+
+Settings, as environment variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | `3000` | Port to listen on |
+| `HOST` | `0.0.0.0` | Network interface; `127.0.0.1` keeps it to this computer |
+| `ALLOWED_ORIGINS` | none | Extra page origins allowed to connect, comma-separated |
+
+There are no accounts or passwords: anyone who can reach the address can open the
+game and join a room whose code they know, so run it on a network you trust. To
+play over the internet the server has to run somewhere the other players can
+reach, such as a hosting service that runs Node and allows WebSockets. A static
+host such as GitHub Pages serves the game for local play only, and the
+**Play online** button does not appear there.
+
 ## Controls
 
 Default keys, all changeable under **Controls** on the setup screen:

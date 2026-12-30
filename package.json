@@ -1,0 +1,14 @@
+{
+  "name": "fuse-feud",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fuse Feud: an original bomb-arena party game in a single HTML file, with a small server for playing across devices",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node server.js --selftest"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
