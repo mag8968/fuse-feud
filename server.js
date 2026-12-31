@@ -313,11 +313,11 @@ function snapshot(room) {
       r2(p.phase), r2(p.deadT), r2(p.invuln), p.jinx ? p.jinx.type : 0, p.maxBombs, p.range, p.speedLvl, p.wins, p.kills]),
     B: G.bombs.map(b => {
       const f = b.fly, to = f ? f.pts[f.k] : null;
-      return [b.id, r3(b.x), r3(b.y), b.owner, r2(b.fuse), r2(b.age), f ? [f.fx, f.fy, to[0], to[1], f.k, r3(f.t), r3(f.dur)] : 0];
+      return [b.id, r3(b.x), r3(b.y), b.owner, r2(b.fuse), r2(b.age), f ? [f.fx, f.fy, to[0], to[1], f.k, r3(f.t), r3(f.dur), Math.round(f.h || 46)] : 0];
     }),
     X: G.explosions.map(e => [e.x, e.y, e.arms[0], e.arms[1], e.arms[2], e.arms[3], r3(e.t)]),
     F: G.falling.map(f => [f.x, f.y, r3(f.t)]),
-    J: G.flying.map(f => [f.fx, f.fy, f.tx, f.ty, r3(f.t), r3(f.dur)]),
+    J: G.flying.map(f => [f.fx, f.fy, f.tx, f.ty, r3(f.t), r3(f.dur), f.type]),
     T: G.texts.map(t => [t.text, Math.round(t.x), Math.round(t.y), r2(t.life), t.bad ? 1 : 0]),
   };
   if (room.sounds.length) { msg.snd = room.sounds.slice(); room.sounds.length = 0; }

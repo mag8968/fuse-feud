@@ -75,6 +75,11 @@ mutes. On a touch screen a stick and a keg button appear under the arena.
 - Four arenas plus a shuffle option, with conveyor belts and strongboxes.
 - Pickups: extra keg, bigger blast, speed, kick, grab-and-throw glove, shield,
   and a jinx that is flung to another tile the first time a blast hits it.
+- A thrown keg flies up to three tiles, over crates and players but never over
+  stone. A kick works on any keg in the next tile that has room to slide.
+- A player who is knocked out drops their pickups, which scatter across the board.
+- A blast catches anyone whose body is in the fire, and the last one standing
+  must outlive the kegs already lit to take the round.
 - Bots with three skill levels, chosen per bot.
 - Names, colours and avatar style (spider or classic critter) per player.
 - A keg hail when the round clock runs out.
