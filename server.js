@@ -469,9 +469,10 @@ const server = http.createServer((req, res) => {
     try { body = gamePage(); type = 'text/html; charset=utf-8'; } catch (e) { res.writeHead(500, base); return res.end('The game file is missing.'); }
   } else if (url === '/server-info') {
     // Tells the page that online play is on offer here. Only a browser on this same
-    // machine is told the network addresses, so it can show them to the host.
+    // machine, asking for it by a local name, is told the network addresses, so it can
+    // show them to the host. Behind a hosting service's proxy nobody is told.
     const info = { fuseFeud: 1 };
-    if (isLoopback(req.socket.remoteAddress)) info.urls = lanUrls();
+    if (isLoopback(req.socket.remoteAddress) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '')) info.urls = lanUrls();
     body = Buffer.from(JSON.stringify(info)); type = 'application/json';
   } else if (Object.prototype.hasOwnProperty.call(APP_FILES, url)) {
     try { body = fs.readFileSync(path.join(__dirname, url.slice(1))); type = APP_FILES[url]; } catch (e) { res.writeHead(404, base); return res.end('Not found'); }

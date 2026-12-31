@@ -2516,7 +2516,7 @@ $('soundBtn').addEventListener('click', () => { Sfx.unlock(); $('soundBtn').text
 /* Offered only when this page is served by the Fuse Feud server (server.js). The server
    runs the match; this page sends which keys are held and draws the states it is sent. */
 const net = { offered: false, urls: null, ws: null, want: null, id: 0, room: null, playing: false, me: null,
-  cur: null, curAt: 0, gap: 34, fresh: false, time0: 0, sent: '', lastState: '', walls: '' };
+  cur: null, curAt: 0, gap: 34, fresh: false, time0: 0, sent: '', lastState: '', walls: '', beat: 0 };
 const onUi = [];
 function onHint(t) { $('onHint').textContent = t; }
 function onName() { return cleanName($('onName').value) || 'Player'; }
@@ -2545,14 +2545,21 @@ function netConnect(first) {
   } catch (e) { onHint('The server could not be reached.'); return; }
   net.ws = ws;
   onHint('Connecting.');
-  ws.onopen = () => { if (net.ws === ws && net.want) { netSend(net.want); net.want = null; } };
+  ws.onopen = () => {
+    if (net.ws !== ws) return;
+    if (net.want) { netSend(net.want); net.want = null; }
+    // A free host puts a quiet server to sleep. A word every few minutes while someone
+    // sits in a room keeps it up; the server ignores what it says.
+    clearInterval(net.beat);
+    net.beat = setInterval(() => { if (net.room) netSend({ t: 'hb' }); }, 240000);
+  };
   ws.onmessage = e => {
     if (net.ws !== ws) return;
     let m;
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m && typeof m === 'object') netMessage(m);
   };
-  ws.onclose = () => { if (net.ws === ws) { net.ws = null; if (net.room || net.playing) netGone('The connection to the server was lost.'); else onHint('The server could not be reached.'); } };
+  ws.onclose = () => { if (net.ws === ws) { net.ws = null; clearInterval(net.beat); if (net.room || net.playing) netGone('The connection to the server was lost.'); else onHint('The server could not be reached.'); } };
 }
 function netMessage(m) {
   switch (m.t) {

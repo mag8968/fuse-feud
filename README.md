@@ -68,10 +68,39 @@ Settings, as environment variables:
 | `ALLOWED_ORIGINS` | none | Extra page origins allowed to connect, comma-separated |
 
 There are no accounts or passwords: anyone who can reach the address can open the
-game and join a room whose code they know, so run it on a network you trust. To
-play over the internet the server has to run somewhere the other players can
-reach, such as a hosting service that runs Node and allows WebSockets. A static
-host such as GitHub Pages serves the game for local play only, and the
+game and join a room whose code they know, so run it on a network you trust.
+
+### Over the internet
+
+To play with people who are not on your network, the server has to run somewhere
+they can reach. The repository is set up for [Render](https://render.com)'s free
+plan through `render.yaml`:
+
+1. Sign in to Render and choose **New**, then **Blueprint** (or open
+   `https://render.com/deploy?repo=https://github.com/mag8968/fuse-feud`).
+2. Connect GitHub and let Render read this repository. For a private repository
+   that means installing Render's GitHub app on it.
+3. Apply the Blueprint. Render creates one free web service, starts
+   `node server.js`, and shows its address, `https://<name>.onrender.com`.
+
+Players open that address, where **Play online** is offered and the game can be
+installed on phones as described above. Every push to `main` puts the new
+version online.
+
+What the free plan means in practice:
+
+- The server sleeps after 15 minutes without traffic and takes about a minute to
+  wake when someone opens the address. The game sends a small message every few
+  minutes while someone sits in a room, so a waiting lobby stays awake.
+- Rooms live in memory, so they are gone after a sleep, a restart or a deploy.
+- A workspace gets 750 free hours a month, and Render may restart a free
+  service at any time.
+
+Any other host that runs Node or a container and allows WebSockets works too:
+the start command is `node server.js`, the host sets `PORT`, and the `Dockerfile`
+builds the server as it is.
+
+A static host such as GitHub Pages serves the game for local play only, and the
 **Play online** button does not appear there.
 
 ## Controls

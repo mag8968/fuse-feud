@@ -1,0 +1,21 @@
+# Render Blueprint: runs the Fuse Feud game server as one free web service.
+# In Render choose New > Blueprint and pick this repository, or open
+# https://render.com/deploy?repo=https://github.com/mag8968/fuse-feud
+services:
+  - type: web
+    name: fuse-feud
+    runtime: node
+    plan: free
+    # Frankfurt suits players in Europe. The region cannot be changed once the
+    # service exists; the others are oregon, ohio, virginia and singapore.
+    region: frankfurt
+    # Nothing to build: the server has no dependencies. Render still wants a command.
+    buildCommand: echo "nothing to build"
+    startCommand: node server.js
+    healthCheckPath: /
+    # Every push to the main branch puts the new version online.
+    autoDeployTrigger: commit
+    envVars:
+      # The version the server was tested on. Render sets PORT itself.
+      - key: NODE_VERSION
+        value: 22.14.0
