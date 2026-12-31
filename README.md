@@ -12,6 +12,23 @@ Graphics are drawn on a canvas and the sounds are synthesised in the browser.
 
 Open `index.html` in a browser.
 
+## Install on a phone or tablet
+
+The game is an installable web app, so it works on Android and iOS without an
+app store. Open it over https (for example the GitHub Pages address of this
+repository) and add it to the home screen:
+
+- **Android (Chrome):** menu, then **Install app** or **Add to Home screen**.
+- **iPhone and iPad (Safari):** the Share button, then **Add to Home Screen**.
+
+It then opens full screen from its own icon and keeps a copy of itself, so it
+also plays without a connection. Phones get an on-screen stick and a keg button;
+held sideways, they sit over the empty sides of the arena. The files behind this
+are `manifest.webmanifest`, `sw.js` and the icons.
+
+These are not store apps. Packaging the game for Google Play or the App Store
+needs Android Studio or Xcode and a developer account, and is not set up here.
+
 ## Play across devices
 
 `server.js` lets several devices play in the same match. It needs

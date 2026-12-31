@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Fuse Feud</title>
 <meta name="claude:search" content="Fuse Feud is an original bomb-arena party game played in the browser. Up to six players, each a cartoon spider or a round critter with a name and colour you choose, any mix of keyboard players and computer bots, drop powder kegs on a tile grid to crack crates, grab pickups and knock each other out; the last one standing takes the round. It has a flat toy-like look in teal, mustard and coral. A local multiplayer maze bomber in the classic grid-bomb genre.">
+<meta name="theme-color" content="#0f2229">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Fuse Feud">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
@@ -35,12 +43,13 @@ body {
   overflow: hidden;
   -webkit-user-select: none; user-select: none;
   touch-action: manipulation;
+  overscroll-behavior: none;
 }
 .app {
   height: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 10px 16px;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 8px;
@@ -135,7 +144,10 @@ kbd {
   .legend { display: none; }
 }
 
-.overlay { position: fixed; inset: 0; display: flex; padding: 12px 16px; overflow: auto; z-index: 5; }
+.overlay {
+  position: fixed; inset: 0; display: flex; overflow: auto; z-index: 5;
+  padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
 .overlay[hidden] { display: none; }
 [hidden] { display: none !important; }
 .panel {
@@ -281,7 +293,35 @@ input[type="text"] {
 @media (max-width: 520px) {
   .slots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .panel { padding: 16px 14px; }
-  .chip .stats { display: none; }
+  .slot { gap: 6px; padding: 6px 6px 6px 3px; }
+  .slot canvas { width: 32px; height: 32px; }
+  .slot select { font-size: 14px; padding: 3px 2px 3px 5px; }
+  /* a phone held upright: small score chips, three to a row, so the arena keeps the room */
+  .hud { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; min-height: 0; }
+  .chip { gap: 5px; padding: 2px 6px 2px 3px; border-radius: 9px; border-bottom-width: 3px; min-width: 0; }
+  .chip canvas { width: 26px; height: 26px; }
+  .chip > div { min-width: 0; }
+  .chip .who { flex-wrap: wrap; gap: 0 5px; }
+  .chip b { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip .seat, .chip .stats { display: none; }
+  .pip { width: 8px; height: 8px; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 540px) {
+  /* a phone on its side: the stick and the keg button sit over the empty sides of the arena */
+  .app { gap: 4px; padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .wordmark { font-size: 16px; }
+  .btn { padding: 3px 10px; }
+  .hud { flex-wrap: nowrap; justify-content: center; gap: 4px; min-height: 0; overflow: hidden; }
+  .chip { padding: 1px 8px 1px 3px; border-bottom-width: 3px; min-width: 0; }
+  .chip canvas { width: 24px; height: 24px; }
+  .chip b { font-size: 14px; white-space: nowrap; }
+  .chip .seat, .chip .stats { display: none; }
+  footer {
+    position: fixed; left: 0; right: 0; bottom: 0; pointer-events: none;
+    padding: 0 max(14px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+  .touch { height: auto; padding: 0; }
+  .touch > * { pointer-events: auto; opacity: .9; }
 }
 </style>
 </head>
@@ -2895,6 +2935,14 @@ try {
   }));
 } catch (e) { /* optional */ }
 if (hot && hot.ready) hot.ready(boot); else boot((hot && hot.data) || {});
+
+// Installed on a phone or a computer, the game keeps a copy of itself (sw.js) and opens
+// without a connection. Browsers only allow that on https or on this same machine.
+try {
+  if ('serviceWorker' in navigator && !window.claude && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* optional */ }); });
+  }
+} catch (e) { /* optional */ }
 
 window.fuseFeud = { G, tick, startMatch, startRound, tap, explode, LEVELS, tryPlaceKeg, tryThrow, throwPath, assignKey, drawCritter, ROSTER, PALETTE, net, settings: () => settings, keyMap: () => keyMap };
 })();

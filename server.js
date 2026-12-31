@@ -449,6 +449,15 @@ function lanUrls() {
   for (const name of Object.keys(nets)) for (const a of nets[name] || []) if (a.family === 'IPv4' && !a.internal) out.push('http://' + a.address + ':' + PORT);
   return out;
 }
+// The files beside the page that make it installable. Nothing else on disk is served.
+const APP_FILES = {
+  '/manifest.webmanifest': 'application/manifest+json',
+  '/sw.js': 'text/javascript; charset=utf-8',
+  '/icon.svg': 'image/svg+xml',
+  '/icon-192.png': 'image/png',
+  '/icon-512.png': 'image/png',
+  '/apple-touch-icon.png': 'image/png',
+};
 const isLoopback = addr => addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
 
 const server = http.createServer((req, res) => {
@@ -464,6 +473,8 @@ const server = http.createServer((req, res) => {
     const info = { fuseFeud: 1 };
     if (isLoopback(req.socket.remoteAddress)) info.urls = lanUrls();
     body = Buffer.from(JSON.stringify(info)); type = 'application/json';
+  } else if (Object.prototype.hasOwnProperty.call(APP_FILES, url)) {
+    try { body = fs.readFileSync(path.join(__dirname, url.slice(1))); type = APP_FILES[url]; } catch (e) { res.writeHead(404, base); return res.end('Not found'); }
   } else { res.writeHead(404, base); return res.end('Not found'); }
   res.writeHead(200, Object.assign({ 'Content-Type': type, 'Content-Length': body.length }, base));
   res.end(req.method === 'HEAD' ? undefined : body);
