@@ -37,6 +37,7 @@ const STEP = 1 / 60;            // the game's fixed time step
 const SNAP_EVERY = 2;           // send the state every second step: 30 times a second
 const MAX_ROOMS = 40;
 const MAX_PEOPLE = 12;          // per room: six seats plus onlookers
+const MAX_LOCAL = 3;            // players one device may seat: it has three sets of keys
 const MAX_PEERS = 160;          // open connections in all
 const MAX_FRAME = 2048;         // bytes in one message from a device
 const MAX_BACKLOG = 256 * 1024; // unsent bytes before a slow device starts missing states
@@ -208,9 +209,11 @@ function fail(client, msg) { send(client, { t: 'err', msg }); }
 function roomState(room) {
   return {
     t: 'room', code: room.code, host: room.host, state: room.state, arena: room.arena, wins: room.wins,
+    local: MAX_LOCAL,
     seats: room.seats.map(s => ({ kind: s.kind, level: s.level, client: s.client })),
     looks: room.looks,
-    people: [...room.people.values()].map(c => ({ id: c.id, name: c.name, seat: c.seat })),
+    // seats: every seat this device holds, in the order taken. seat: the first, for older pages.
+    people: [...room.people.values()].map(c => ({ id: c.id, name: c.name, seat: c.seats.length ? c.seats[0] : -1, seats: c.seats.slice() })),
   };
 }
 const announce = room => sendAll(room, roomState(room));
@@ -220,21 +223,30 @@ function setTint(room, seat, tint) { // no two seats share a colour: taking one 
   if (other >= 0) room.looks[other].tint = room.looks[seat].tint;
   room.looks[seat].tint = tint;
 }
+/* One device may seat up to MAX_LOCAL players. Its first seat carries the device's own name
+   and the look it chose; a further seat starts as "Name 2" with the look of that seat. */
 function sit(room, client, seat) {
-  stand(room, client);
   room.seats[seat].client = client.id;
-  client.seat = seat;
+  client.seats.push(seat);
   const look = room.looks[seat];
-  look.name = client.name;
-  if (client.style) look.style = client.style;
-  if (client.tint >= 0) setTint(room, seat, client.tint);
+  if (client.seats.length === 1) {
+    look.name = client.name;
+    if (client.style) look.style = client.style;
+    if (client.tint >= 0) setTint(room, seat, client.tint);
+  } else {
+    const n = ' ' + client.seats.length;
+    look.name = client.name.slice(0, NAME_MAX - n.length).trim() + n;
+  }
 }
-function stand(room, client) {
-  if (client.seat < 0) return;
-  room.seats[client.seat].client = 0;
-  room.looks[client.seat].name = '';
-  if (client.player) { client.player.held.length = 0; client.player.gone = true; client.player = null; }
-  client.seat = -1;
+function stand(room, client, seat) { // out of one seat, or out of all of them
+  const leaving = seat == null ? client.seats.slice() : client.seats.indexOf(seat) >= 0 ? [seat] : [];
+  for (const k of leaving) {
+    room.seats[k].client = 0;
+    room.looks[k].name = '';
+    const p = client.players.get(k);
+    if (p) { p.held.length = 0; p.gone = true; client.players.delete(k); }
+    client.seats.splice(client.seats.indexOf(k), 1);
+  }
 }
 function join(room, client) {
   room.people.set(client.id, client);
@@ -278,7 +290,10 @@ function startMatch(room) {
   game.tap.sfx = name => { if (room.sounds.length < 40) room.sounds.push(name); };
   game.tap.burst = (x, y, n, colors, speed) => { if (room.sparks.length < 40) room.sparks.push([Math.round(x), Math.round(y), n, colors, speed]); };
   game.startMatch(false);
-  for (const c of room.people.values()) c.player = c.seat >= 0 ? game.G.players.find(p => p.slot === c.seat) || null : null;
+  for (const c of room.people.values()) {
+    c.players.clear();
+    for (const seat of c.seats) { const p = game.G.players.find(q => q.slot === seat); if (p) c.players.set(seat, p); }
+  }
   room.state = 'match'; room.acc = 0; room.last = performance.now(); room.steps = 0; room.nextAt = 0; room.endAt = 0;
   room.sounds.length = 0; room.sparks.length = 0;
   announce(room);
@@ -295,7 +310,7 @@ function nextRound(room) {
 }
 function toLobby(room) {
   room.state = 'lobby'; room.nextAt = 0; room.endAt = 0;
-  for (const c of room.people.values()) c.player = null;
+  for (const c of room.people.values()) c.players.clear();
   announce(room);
 }
 function snapshot(room) {
@@ -359,8 +374,8 @@ function onMessage(client, text) {
   if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
   const room = client.room;
 
-  if (m.t === 'i') { // the keys this device holds: directions 0 up, 1 right, 2 down, 3 left
-    const p = client.player;
+  if (m.t === 'i') { // the keys held for one of this device's players (s: its seat): 0 up, 1 right, 2 down, 3 left
+    const p = client.players.get(Number.isInteger(m.s) ? m.s : client.seats[0]);
     if (!p || !Array.isArray(m.h)) return;
     p.held.length = 0;
     for (const d of m.h.slice(0, 4)) if (Number.isInteger(d) && d >= 0 && d <= 3 && p.held.indexOf(d) < 0) p.held.push(d);
@@ -387,28 +402,36 @@ function onMessage(client, text) {
   switch (m.t) {
     case 'leave':
       leave(client); send(client, { t: 'left' }); return;
-    case 'look': { // name, colour and avatar of the seat this device sits in
-      if (typeof m.name === 'string') { const name = cleanName(m.name); if (name) client.name = name; }
-      if (m.style === 'spider' || m.style === 'critter') client.style = m.style;
-      if (Number.isInteger(m.tint) && m.tint >= 0 && m.tint < TINTS) client.tint = m.tint;
-      if (client.seat >= 0) {
-        const look = room.looks[client.seat];
-        look.name = client.name;
-        if (client.style) look.style = client.style;
-        if (client.tint >= 0 && client.tint !== look.tint) setTint(room, client.seat, client.tint);
+    case 'look': { // name, colour and avatar of one of this device's seats (seat), or of its first
+      const name = typeof m.name === 'string' ? cleanName(m.name) : '';
+      const style = m.style === 'spider' || m.style === 'critter' ? m.style : '';
+      const tint = Number.isInteger(m.tint) && m.tint >= 0 && m.tint < TINTS ? m.tint : -1;
+      if (Number.isInteger(m.seat) && client.seats.indexOf(m.seat) < 0) return; // not this device's seat
+      const seat = Number.isInteger(m.seat) ? m.seat : client.seats.length ? client.seats[0] : -1;
+      if (seat < 0 || seat === client.seats[0]) { // the device's own player: it keeps these from seat to seat
+        if (name) client.name = name;
+        if (style) client.style = style;
+        if (tint >= 0) client.tint = tint;
+      }
+      if (seat >= 0) {
+        const look = room.looks[seat];
+        if (name) look.name = name;
+        if (style) look.style = style;
+        if (tint >= 0 && tint !== look.tint) setTint(room, seat, tint);
       }
       return announce(room);
     }
-    case 'sit': {
+    case 'sit': { // take a free seat: the device's first, or one more for another player at the same keyboard
       if (!lobby) return fail(client, 'Seats change between matches.');
       const seat = room.seats[m.seat];
       if (!Number.isInteger(m.seat) || !seat || seat.client || seat.kind !== 'open') return fail(client, 'That seat is not free.');
+      if (client.seats.length >= MAX_LOCAL) return fail(client, 'One device seats up to ' + MAX_LOCAL + ' players.');
       sit(room, client, m.seat);
       return announce(room);
     }
-    case 'stand':
+    case 'stand': // out of one seat (seat), or out of all
       if (!lobby) return;
-      stand(room, client);
+      stand(room, client, Number.isInteger(m.seat) ? m.seat : null);
       return announce(room);
     case 'seat': { // host: what an empty seat is
       if (!host || !lobby) return;
@@ -509,7 +532,7 @@ server.on('upgrade', (req, socket) => {
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n');
 
   const peer = new Peer(socket);
-  const client = { id: nextClientId++, peer, name: '', room: null, seat: -1, player: null, style: '', tint: -1, msgs: 0 };
+  const client = { id: nextClientId++, peer, name: '', room: null, seats: [], players: new Map(), style: '', tint: -1, msgs: 0 };
   peer.client = client;
   peers.add(peer);
   peer.onmessage = text => {

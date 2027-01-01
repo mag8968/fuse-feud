@@ -270,6 +270,7 @@ input[type="text"] {
 .mylook { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
 .mylook > span { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; opacity: .8; }
 .mylook select { width: auto; }
+.mylook input[type="text"] { width: 8.5em; }
 .mylook .swatches { grid-template-columns: repeat(12, 22px); }
 .opts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (pointer: coarse) {
@@ -457,8 +458,10 @@ input[type="text"] {
     <div class="onroom" id="onRoom" hidden>
       <div class="slots" id="onSeats"></div>
       <div class="mylook" id="onLook">
-        <span>Your look</span>
-        <select id="onStyle" aria-label="Your avatar"><option value="spider">Spider</option><option value="critter">Critter</option></select>
+        <span id="onLookLabel">Your look</span>
+        <select id="onWho" aria-label="Which of your players" hidden></select>
+        <input type="text" id="onSeatName" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Name" aria-label="Name">
+        <select id="onStyle" aria-label="Avatar"><option value="spider">Spider</option><option value="critter">Critter</option></select>
         <div class="swatches" id="onTints"></div>
       </div>
       <div class="opts two">
@@ -2227,7 +2230,7 @@ function refreshLegend() {
     if (tail) text(sp, tail);
     box.appendChild(sp);
   };
-  const seats = humanSeats();
+  const seats = net.playing ? net.mine.map(p => p.slot) : humanSeats();
   if (seats.length === 1) { line('', 0, ' move, ', ' drops a keg'); line('or ', 1, ' and ', ''); }
   else seats.forEach((slot, h) => line(ROSTER[slot].name + ': ', h, ' and ', ''));
   box.appendChild(el('span', null, 'Glove: stand on a keg and press the keg key again to throw it'));
@@ -2526,8 +2529,8 @@ const WAKING = 'Waking the game server. This can take a minute.';
 const NO_ANSWER = 'The game server did not answer. Check your connection and try again.';
 const OFFLINE = 'This device is offline. Online play needs a connection.';
 const net = { mode: 'none', server: PUBLIC_SERVER, reach: '', asking: false, urls: null, ws: null, want: null, since: 0, redial: 0, slow: 0,
-  id: 0, room: null, playing: false, me: null,
-  cur: null, curAt: 0, gap: 34, fresh: false, time0: 0, sent: '', lastState: '', walls: '', beat: 0 };
+  id: 0, room: null, playing: false, mine: [], pick: -1,
+  cur: null, curAt: 0, gap: 34, fresh: false, time0: 0, lastState: '', walls: '', beat: 0 };
 const onUi = [];
 function onHint(t) { $('onHint').textContent = t; }
 function onName() { return cleanName($('onName').value) || 'Player'; }
@@ -2648,11 +2651,15 @@ function netGone(hint) { // out of the room, by choice or because the line dropp
 }
 
 /* A match: the board here is only a mirror of the server's. */
-function netPlayer(slot, kind, level, mine) {
-  const p = makePlayer(slot, mine ? 'human' : kind === 'bot' ? 'bot' : 'net');
+function netSeats() { // the seats this device holds in the room, in the order it took them
+  const q = net.room && net.room.people.find(o => o.id === net.id);
+  return !q ? [] : Array.isArray(q.seats) ? q.seats : q.seat >= 0 ? [q.seat] : [];
+}
+function netPlayer(slot, kind, level, keys) { // keys: the key sets of a player on this device
+  const p = makePlayer(slot, keys ? 'human' : kind === 'bot' ? 'bot' : 'net');
   p.level = isLevel(level) ? level : 'normal';
   p.seat = kind === 'bot' ? LEVEL_NAMES[p.level] + ' bot' : 'online';
-  if (mine) p.keysets = [0, 1];
+  if (keys) { p.keysets = keys; p.sent = ''; }
   return p;
 }
 function netClearBoard() {
@@ -2660,15 +2667,19 @@ function netClearBoard() {
   G.items.fill(null); G.flameT.fill(0); G.burn.fill(0);
 }
 function netStartMatch(m) {
-  const mine = net.room.people.find(q => q.id === net.id), mySeat = mine ? mine.seat : -1;
+  // Someone alone on this device may use either of the first two key sets; two or three
+  // players get one set each, in the order their seats were taken.
+  const seats = netSeats();
+  const keysFor = slot => { const k = seats.indexOf(slot); return k < 0 || k > 2 ? null : seats.length === 1 ? [0, 1] : [k]; };
   net.playing = true; paused = false;
   G.demo = false; G.target = m.target | 0; G.round = 0; G.winner = null; G.hail = false; G.state = 'countdown'; G.countdown = 3;
   G.goFlash = 0; G.alertT = 0; G.bannerT = 0; G.shake = 0;
-  G.players = m.players.filter(q => ROSTER[q[0]]).map(q => netPlayer(q[0], q[1], q[2], q[0] === mySeat));
-  net.me = G.players.find(p => p.keysets) || null; touchPlayer = net.me;
-  bindKeys();
+  G.players = m.players.filter(q => ROSTER[q[0]]).map(q => netPlayer(q[0], q[1], q[2], keysFor(q[0])));
+  net.mine = G.players.filter(p => p.keysets);
+  touchPlayer = net.mine.find(p => p.keysets[0] === 0) || null; // the stick and keg button steer the first
+  bindKeys(); refreshLegend();
   netClearBoard();
-  net.cur = null; net.fresh = false; net.sent = ''; net.lastState = ''; net.walls = '';
+  net.cur = null; net.fresh = false; net.lastState = ''; net.walls = '';
   buildHud(); updateHud(true);
   for (const id of ['menu', 'online', 'scores', 'pause', 'keys', 'looksPanel']) $(id).hidden = true;
   $('pauseBtn').disabled = false; $('pauseBtn').textContent = 'Leave';
@@ -2682,7 +2693,7 @@ function netRound(m) { // a round begins: the fixed parts of the arena
   let changed = false;
   for (const q of Array.isArray(m.players) ? m.players : []) { // someone who left is a bot from now on
     const p = G.players.find(o => o.slot === q[0]);
-    if (p && p !== net.me && q[1] === 'bot' && p.kind !== 'bot') { p.kind = 'bot'; p.level = isLevel(q[2]) ? q[2] : 'normal'; p.seat = LEVEL_NAMES[p.level] + ' bot'; changed = true; }
+    if (p && net.mine.indexOf(p) < 0 && q[1] === 'bot' && p.kind !== 'bot') { p.kind = 'bot'; p.level = isLevel(q[2]) ? q[2] : 'normal'; p.seat = LEVEL_NAMES[p.level] + ' bot'; changed = true; }
   }
   if (changed) buildHud();
   G.winner = null; bgDirty = true;
@@ -2749,11 +2760,10 @@ function netScores(final) {
   $('pauseBtn').disabled = false;
 }
 function netFrame(dt) {
-  const me = net.me;
-  if (me) { // tell the server when the held keys change or the keg key is pressed
-    const keg = me.kegQueued, held = me.held.join('');
-    me.kegQueued = false;
-    if (keg || held !== net.sent) { net.sent = held; netSend({ t: 'i', h: me.held.slice(), k: keg ? 1 : 0 }); }
+  for (const p of net.mine) { // tell the server when a player's held keys change or their keg key is pressed
+    const keg = p.kegQueued, held = p.held.join('');
+    p.kegQueued = false;
+    if (keg || held !== p.sent) { p.sent = held; netSend({ t: 'i', s: p.slot, h: p.held.slice(), k: keg ? 1 : 0 }); }
   }
   if (net.cur) {
     if (net.fresh) { net.fresh = false; netApply(net.cur); }
@@ -2772,16 +2782,18 @@ function netFrame(dt) {
   updateParticles(dt);
 }
 function netStopMatch() { // the match is over for this device: the demo plays on behind the panels
-  net.playing = false; net.me = null; net.cur = null;
+  net.playing = false; net.mine = []; net.cur = null;
   paused = false;
   for (const id of ['nextBtn', 'setupBtn', 'scoreKeysBtn']) $(id).hidden = false;
   $('pauseBtn').textContent = 'Pause';
   startMatch(true);
   for (const id of ['menu', 'scores', 'pause', 'keys', 'looksPanel']) $(id).hidden = true;
   $('online').hidden = false;
+  refreshLegend();
 }
 
-/* The room: who sits where, bots, arena. The host decides; everyone picks a seat and a look. */
+/* The room: who sits where, bots, arena. The host decides; everyone picks a seat and a look.
+   One device can seat up to three players, each on their own set of keys. */
 function joinAddress() { // what the others open: this page, or the host's address on the home network
   const here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if (net.mode === 'home' && here && net.urls && net.urls.length) return net.urls[0];
@@ -2800,7 +2812,7 @@ function buildOnline() {
     });
     btn.addEventListener('click', () => {
       const mine = net.room && net.room.seats[i] && net.room.seats[i].client === net.id;
-      netSend(mine ? { t: 'stand' } : { t: 'sit', seat: i });
+      netSend(mine ? { t: 'stand', seat: i } : { t: 'sit', seat: i });
     });
     body.appendChild(name); body.appendChild(sel); body.appendChild(txt); body.appendChild(btn);
     card.appendChild(cv); card.appendChild(body); box.appendChild(card);
@@ -2808,10 +2820,21 @@ function buildOnline() {
   });
   PALETTE.forEach((P, k) => {
     const b = el('button', 'swatch'); b.type = 'button'; b.style.background = P.color; b.title = P.name; b.setAttribute('aria-label', P.name);
-    b.addEventListener('click', () => netSend({ t: 'look', tint: k }));
+    b.addEventListener('click', () => netSend({ t: 'look', seat: net.pick, tint: k }));
     $('onTints').appendChild(b);
   });
-  $('onStyle').addEventListener('change', () => netSend({ t: 'look', style: $('onStyle').value }));
+  $('onStyle').addEventListener('change', () => netSend({ t: 'look', seat: net.pick, style: $('onStyle').value }));
+  $('onWho').addEventListener('change', () => { net.pick = +$('onWho').value; refreshOnline(); });
+  $('onSeatName').addEventListener('change', () => {
+    const v = cleanName($('onSeatName').value);
+    if (!v || !net.room) { refreshOnline(); return; }
+    if (net.pick === netSeats()[0]) { // the first player carries this device's own name
+      $('onName').value = v;
+      try { localStorage.setItem('fuse-feud-online-name', v); } catch (e) { /* optional */ }
+    }
+    netSend({ t: 'look', seat: net.pick, name: v });
+  });
+  $('onSeatName').addEventListener('keydown', e => { if (e.key === 'Enter') $('onSeatName').blur(); });
   $('onName').addEventListener('change', () => {
     const v = cleanName($('onName').value);
     $('onName').value = v;
@@ -2844,7 +2867,7 @@ function refreshOnline() {
   $('onTitle').textContent = room ? 'Room ' + room.code : 'Play online';
   // Where no connection can be made, or the server turns this copy away, give the address that works.
   const shut = !room && (net.mode === 'none' || net.reach === 'refused');
-  $('onElse').hidden = !shut; $('onNameRow').hidden = shut;
+  $('onElse').hidden = !shut; $('onNameRow').hidden = shut || !!room; // in a room the name sits with the look
   if (!room) {
     $('onJoin').hidden = shut;
     $('onSub').textContent = net.mode === 'none' ? 'Online play needs the game opened from its web address. Open it there to play with others:'
@@ -2854,27 +2877,38 @@ function refreshOnline() {
     return;
   }
   const host = room.host === net.id, lobby = room.state === 'lobby';
-  const me = room.people.find(q => q.id === net.id), mySeat = me ? me.seat : -1;
+  const seats = netSeats(), local = room.local || 1; // local: how many players this server lets one device seat
+  if (seats.indexOf(net.pick) < 0) net.pick = seats.length ? seats[0] : -1;
   $('onSub').textContent = 'Others open ' + joinAddress() + ' and join with the code ' + room.code + '.';
   room.seats.forEach((s, i) => {
     const u = onUi[i], R = ROSTER[i];
     if (!u) return;
-    const mine = s.client === net.id, free = !s.client;
+    const mine = s.client === net.id, free = !s.client, k = seats.indexOf(i);
     u.card.style.setProperty('--c', R.color); drawFace(u.cv, R, 40);
     u.card.classList.toggle('off', free && s.kind === 'off');
     u.name.textContent = R.name;
     u.sel.hidden = !(free && host && lobby);
     if (!u.sel.hidden) u.sel.value = s.kind === 'bot' ? 'bot:' + s.level : s.kind;
     u.txt.hidden = !u.sel.hidden;
-    u.txt.textContent = mine ? (host ? 'You, the host' : 'You')
+    u.txt.textContent = mine ? (seats.length > 1 && k >= 0 && k < 3 ? 'You \u00b7 ' + setSummary(k) : host ? 'You, the host' : 'You')
       : !free ? (room.host === s.client ? 'Player, the host' : 'Player')
       : s.kind === 'bot' ? (LEVEL_NAMES[s.level] || 'Medium') + ' bot' : s.kind === 'off' ? 'Off' : 'Open seat';
-    u.btn.hidden = !lobby || !(mine || (free && s.kind === 'open'));
-    u.btn.textContent = mine ? 'Stand up' : 'Sit here';
+    u.btn.hidden = !lobby || !(mine || (free && s.kind === 'open' && seats.length < local));
+    u.btn.textContent = mine ? 'Stand up' : seats.length ? 'Add a player' : 'Sit here';
+    u.btn.title = mine || !seats.length ? '' : 'Another player on this device, with their own keys';
   });
-  const look = mySeat >= 0 ? room.looks[mySeat] : null;
+  const mySeat = net.pick, look = mySeat >= 0 ? room.looks[mySeat] : null;
   $('onLook').hidden = !look;
   if (look) {
+    // With several players on this device the row says whose name and look it shows.
+    const who = $('onWho'), sig = seats.map(i => i + ':' + room.looks[i].name).join('|');
+    if (who.dataset.sig !== sig) {
+      who.dataset.sig = sig; who.textContent = '';
+      for (const i of seats) { const o = el('option', null, room.looks[i].name || ROSTER[i].name); o.value = String(i); who.appendChild(o); }
+    }
+    who.value = String(mySeat); who.hidden = seats.length < 2;
+    $('onLookLabel').textContent = seats.length < 2 ? 'Your look' : 'Look of';
+    if (document.activeElement !== $('onSeatName')) $('onSeatName').value = look.name;
     $('onStyle').value = look.style === 'critter' ? 'critter' : 'spider';
     [...$('onTints').children].forEach((b, k) => {
       const on = look.tint === k, taken = !on && room.looks.some((l, j) => j !== mySeat && l.tint === k && (room.seats[j].client || room.seats[j].kind === 'bot'));
@@ -2888,7 +2922,11 @@ function refreshOnline() {
   $('onStart').hidden = !host; $('onStart').disabled = !lobby || seated < 2;
   if (!$('onHint').textContent) {
     const hostName = (room.people.find(q => q.id === room.host) || {}).name || 'the host';
-    onHint(!lobby ? 'A match is being played.' : host ? (seated < 2 ? 'Seat at least two players or bots to start.' : '') : 'Waiting for ' + hostName + ' to start the match.');
+    const base = !lobby ? 'A match is being played.' : host ? (seated < 2 ? 'Seat at least two players or bots to start.' : '') : 'Waiting for ' + hostName + ' to start the match.';
+    // A touch screen has one stick: say who it steers when this device seats more than one player.
+    const touch = lobby && seats.length > 1 && window.matchMedia && window.matchMedia('(pointer: coarse)').matches
+      ? 'The stick steers ' + ROSTER[seats[0]].name + '; your other players need a keyboard.' : '';
+    onHint(base && touch ? base + ' ' + touch : base || touch);
   }
 }
 function openOnline() {
@@ -2981,7 +3019,6 @@ function boot(data) {
   buildKeys();
   buildLooks();
   buildOnline();
-  netInit();
   resize();
   if (window.ResizeObserver) new ResizeObserver(resize).observe($('stage')); else window.addEventListener('resize', resize);
   if (document.fonts && document.fonts.load) { document.fonts.load("20px 'Bowlby One'").catch(() => {}); document.fonts.load("700 15px 'Barlow Semi Condensed'").catch(() => {}); }
@@ -2996,6 +3033,7 @@ function boot(data) {
     G.state = champ ? 'matchEnd' : 'scores';
     showScores(!!champ, !champ);
   } else showMenu();
+  netInit(); // after the menu is up: a link to a room opens the online panel over it
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 }
 

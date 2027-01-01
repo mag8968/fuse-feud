@@ -34,7 +34,7 @@ needs Android Studio or Xcode and a developer account, and is not set up here.
 
 ## Play online
 
-Several devices can play in the same match, each steering one player:
+Several devices can play in the same match, each steering one to three players:
 
 1. On one device choose **Play online**, then **Create a room**. It shows a
    four-letter code.
@@ -46,6 +46,12 @@ Several devices can play in the same match, each steering one player:
 Each device uses its own keyboard, or the on-screen stick and keg button on a
 phone or tablet. Someone who leaves mid-match is replaced by a bot from the next
 round.
+
+Up to three people can share one device: after taking a seat, choose **Add a
+player** on another open seat. Each of them gets one of the three key sets,
+shown on their seat, and their own name, avatar and colour under **Look of**.
+On a touch screen the stick steers the first of them; the others need a
+keyboard.
 
 A game server runs the match. Which one a copy of the game talks to:
 
