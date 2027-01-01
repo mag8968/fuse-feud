@@ -3,7 +3,8 @@
 /* Fuse Feud game server.
 
    One Node process, no packages to install. It does three things:
-   1. serves the game page (index.html) to any device that opens its address;
+   1. serves the game page (index.html) to any device that opens its address,
+      and takes players from the game's other copies (see PAGE_ORIGINS);
    2. keeps rooms that devices join with a four-letter code over a WebSocket;
    3. runs each room's match itself and sends every device the state to draw.
 
@@ -14,7 +15,7 @@
    Run:   node server.js            (then open the address it prints)
    Check: node server.js --selftest (plays bot rounds and exits)
    Env:   PORT (default 3000), HOST (default 0.0.0.0, all network interfaces),
-          ALLOWED_ORIGINS (comma-separated extra page origins that may connect). */
+          ALLOWED_ORIGINS (comma-separated: more sites whose pages may connect). */
 
 const http = require('http');
 const fs = require('fs');
@@ -26,7 +27,11 @@ const os = require('os');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const GAME_FILE = path.join(__dirname, 'index.html');
-const EXTRA_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
+/* Sites whose pages may play here besides the page this server hands out itself: the
+   copy of the game on GitHub Pages, which is also what a phone installs as an app.
+   ALLOWED_ORIGINS adds more, for a copy of the game kept somewhere else. */
+const PAGE_ORIGINS = ['https://mag8968.github.io']
+  .concat((process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
 
 const STEP = 1 / 60;            // the game's fixed time step
 const SNAP_EVERY = 2;           // send the state every second step: 30 times a second
@@ -468,12 +473,15 @@ const server = http.createServer((req, res) => {
   if (url === '/' || url === '/index.html') {
     try { body = gamePage(); type = 'text/html; charset=utf-8'; } catch (e) { res.writeHead(500, base); return res.end('The game file is missing.'); }
   } else if (url === '/server-info') {
-    // Tells the page that online play is on offer here. Only a browser on this same
-    // machine, asking for it by a local name, is told the network addresses, so it can
-    // show them to the host. Behind a hosting service's proxy nobody is told.
-    const info = { fuseFeud: 1 };
-    if (isLoopback(req.socket.remoteAddress) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '')) info.urls = lanUrls();
+    // Tells a page that this is a game server and whether that page may connect. Any
+    // site may ask; the answer holds nothing private. Only the server's own page, in a
+    // browser on this same machine and asking by a local name, is also told the network
+    // addresses, so it can show them to the host. Behind a hosting service's proxy
+    // nobody is told.
+    const info = { fuseFeud: 1, ok: originAllowed(req) };
+    if (ownPage(req) && isLoopback(req.socket.remoteAddress) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '')) info.urls = lanUrls();
     body = Buffer.from(JSON.stringify(info)); type = 'application/json';
+    base['Access-Control-Allow-Origin'] = '*';
   } else if (Object.prototype.hasOwnProperty.call(APP_FILES, url)) {
     try { body = fs.readFileSync(path.join(__dirname, url.slice(1))); type = APP_FILES[url]; } catch (e) { res.writeHead(404, base); return res.end('Not found'); }
   } else { res.writeHead(404, base); return res.end('Not found'); }
@@ -481,11 +489,13 @@ const server = http.createServer((req, res) => {
   res.end(req.method === 'HEAD' ? undefined : body);
 });
 
-function originAllowed(req) { // a page from another site may not open a connection here
+function ownPage(req) { // asked by the page this server hands out, or by no page at all
   const origin = req.headers.origin;
   if (!origin) return true;
-  if (EXTRA_ORIGINS.indexOf(origin) >= 0) return true;
   try { return new URL(origin).host === req.headers.host; } catch (e) { return false; }
+}
+function originAllowed(req) { // a page from a site that is not listed may not play here
+  return ownPage(req) || PAGE_ORIGINS.indexOf(req.headers.origin) >= 0;
 }
 function refuse(socket, status) { socket.write('HTTP/1.1 ' + status + '\r\nConnection: close\r\n\r\n'); socket.destroy(); }
 

@@ -2,7 +2,8 @@
    and plays without a connection.
 
    The network is always tried first, so a new version shows up as soon as the
-   device is online; the stored copy is only the fallback. Talk with the game
+   device is online; the stored copy is the fallback, also when the host answers
+   with an error or with a "starting up" page of its own. Talk with the game
    server (rooms, live matches) is never stored. */
 const CACHE = 'fuse-feud-v1';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
@@ -40,9 +41,10 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin) return;
   if (/\/(server-info|ws)$/.test(url.pathname)) return;
 
+  const stored = () => caches.match(request, { ignoreSearch: true });
   event.respondWith(
     fetch(request)
-      .then(res => store(request, res))
-      .catch(() => caches.match(request, { ignoreSearch: true }).then(hit => hit || caches.match('index.html')))
+      .then(res => (res.ok ? store(request, res) : stored().then(hit => hit || res)))
+      .catch(() => stored().then(hit => hit || caches.match('index.html')))
   );
 });

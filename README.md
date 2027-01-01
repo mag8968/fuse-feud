@@ -26,33 +26,56 @@ also plays without a connection. Phones get an on-screen stick and a keg button;
 held sideways, they sit over the empty sides of the arena. The files behind this
 are `manifest.webmanifest`, `sw.js` and the icons.
 
+The installed app has **Play online** like every other copy; see the next
+section.
+
 These are not store apps. Packaging the game for Google Play or the App Store
 needs Android Studio or Xcode and a developer account, and is not set up here.
 
-## Play across devices
+## Play online
 
-`server.js` lets several devices play in the same match. It needs
-[Node.js](https://nodejs.org) 18 or newer and nothing else: there are no packages
-to install.
+Several devices can play in the same match, each steering one player:
+
+1. On one device choose **Play online**, then **Create a room**. It shows a
+   four-letter code.
+2. On the others choose **Play online**, type the code and **Join**.
+3. Everyone picks a seat, a colour and an avatar. The device that made the room
+   is the host: it sets empty seats to bots or off, picks the arena and the
+   rounds, and starts the match.
+
+Each device uses its own keyboard, or the on-screen stick and keg button on a
+phone or tablet. Someone who leaves mid-match is replaced by a bot from the next
+round.
+
+A game server runs the match. Which one a copy of the game talks to:
+
+| Copy of the game | Plays on |
+| --- | --- |
+| The page a game server hands out at its own address | That server |
+| Any other copy on the web: GitHub Pages, the app a phone installed from there | The public server, `PUBLIC_SERVER` in `index.html` |
+| `index.html` opened from disk, or the game inside a Claude page | Nowhere: such a page cannot reach another site, so the panel gives the web address to open instead |
+
+Devices on different copies meet in the same room as long as they talk to the
+same server. The public server runs on a free plan and sleeps when nobody uses
+it; the panel then says it is waking the server, which can take a minute.
+
+## Run a game server
+
+`server.js` is the game server. It needs [Node.js](https://nodejs.org) 18 or
+newer and nothing else: there are no packages to install.
 
 ```bash
 node server.js
 ```
 
 It prints two addresses: one for the computer it runs on and one for the other
-devices on the same network (Wi-Fi or cable). Then:
+devices on the same network (Wi-Fi or cable). Open the address in a browser on
+each device and play online as described above; the match then runs on your own
+computer and needs no internet.
 
-1. Open the address in a browser on each device.
-2. On one device choose **Play online**, then **Create a room**. It shows a
-   four-letter code.
-3. On the others choose **Play online**, type the code and **Join**.
-4. Everyone picks a seat, a colour and an avatar. The device that made the room
-   is the host: it sets empty seats to bots or off, picks the arena and the
-   rounds, and starts the match.
-
-Each device steers one player with its own keyboard, or with the on-screen stick
-and keg button on a phone or tablet. Someone who leaves mid-match is replaced by
-a bot from the next round.
+An app installed from an https address cannot use a server on the home network,
+because browsers do not let a secure page talk to a plain `http` address. Open
+the server's address in the phone's browser instead.
 
 The server runs the match itself by loading the game script out of `index.html`,
 so online rules are always the same as local ones. `node server.js --selftest`
@@ -65,10 +88,13 @@ Settings, as environment variables:
 | --- | --- | --- |
 | `PORT` | `3000` | Port to listen on |
 | `HOST` | `0.0.0.0` | Network interface; `127.0.0.1` keeps it to this computer |
-| `ALLOWED_ORIGINS` | none | Extra page origins allowed to connect, comma-separated |
+| `ALLOWED_ORIGINS` | none | More sites whose copy of the game may play here, comma-separated, for example `https://example.org` |
 
 There are no accounts or passwords: anyone who can reach the address can open the
-game and join a room whose code they know, so run it on a network you trust.
+game and join a room whose code they know, so run it on a network you trust. The
+server takes players only from its own page and from the sites it lists: the
+copy on GitHub Pages (`PAGE_ORIGINS` in `server.js`) and those in
+`ALLOWED_ORIGINS`. Pages on other sites are turned away.
 
 ### Over the internet
 
@@ -83,15 +109,20 @@ plan through `render.yaml`:
 3. Apply the Blueprint. Render creates one free web service, starts
    `node server.js`, and shows its address, `https://<name>.onrender.com`.
 
-Players open that address, where **Play online** is offered and the game can be
-installed on phones as described above. Every push to `main` puts the new
-version online.
+Players can open that address, and the game can be installed on phones from
+there as described above. Every push to `main` puts the new version online.
+
+Two addresses tie the copies together. If the server moves, change
+`PUBLIC_SERVER` in `index.html`, which is where the other copies look for it. If
+the game's page moves to another site, add that site to `PAGE_ORIGINS` in
+`server.js`, or the server turns its players away.
 
 What the free plan means in practice:
 
-- The server sleeps after 15 minutes without traffic and takes about a minute to
-  wake when someone opens the address. The game sends a small message every few
-  minutes while someone sits in a room, so a waiting lobby stays awake.
+- The server sleeps after 15 minutes without traffic and takes up to a minute to
+  wake. Opening **Play online** wakes it, and the game keeps trying for a minute
+  and a half before it gives up. It also sends a small message every few minutes
+  while someone sits in a room, so a waiting lobby stays awake.
 - Rooms live in memory, so they are gone after a sleep, a restart or a deploy.
 - A workspace gets 750 free hours a month, and Render may restart a free
   service at any time.
@@ -99,9 +130,6 @@ What the free plan means in practice:
 Any other host that runs Node or a container and allows WebSockets works too:
 the start command is `node server.js`, the host sets `PORT`, and the `Dockerfile`
 builds the server as it is.
-
-A static host such as GitHub Pages serves the game for local play only, and the
-**Play online** button does not appear there.
 
 ## Controls
 

@@ -264,6 +264,7 @@ input[type="text"] {
 .swatch.on { box-shadow: 0 0 0 2px var(--paper); }
 .onjoin, .onroom { display: flex; flex-direction: column; gap: 12px; }
 .or { opacity: .7; }
+#onLink { color: inherit; font-weight: 700; overflow-wrap: anywhere; }
 #onCode { width: 6.5em; text-align: center; text-transform: uppercase; letter-spacing: .14em; }
 .slot .mini { align-self: flex-start; padding: 1px 9px; font-size: 13px; }
 .mylook { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
@@ -381,7 +382,7 @@ input[type="text"] {
       <button class="go" id="startBtn" type="button">Start match</button>
       <button class="btn" id="keysBtn" type="button">Controls</button>
       <button class="btn" id="looksBtn" type="button">Names &amp; looks</button>
-      <button class="btn" id="onlineBtn" type="button" hidden>Play online</button>
+      <button class="btn" id="onlineBtn" type="button">Play online</button>
       <p class="hint" id="startHint"></p>
     </div>
   </div>
@@ -442,7 +443,8 @@ input[type="text"] {
   <div class="panel">
     <h2 id="onTitle">Play online</h2>
     <p class="sub" id="onSub"></p>
-    <div class="opt"><label for="onName">Your name</label>
+    <p class="sub" id="onElse" hidden><a id="onLink" target="_blank" rel="noopener"></a></p>
+    <div class="opt" id="onNameRow"><label for="onName">Your name</label>
       <input type="text" id="onName" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Player"></div>
     <div class="onjoin" id="onJoin">
       <div class="row">
@@ -2513,40 +2515,78 @@ $('pauseBtn').addEventListener('click', () => setPaused(!paused));
 $('soundBtn').addEventListener('click', () => { Sfx.unlock(); $('soundBtn').textContent = Sfx.toggle() ? 'Sound off' : 'Sound on'; });
 
 /* -------------------------------------------------------------- online play */
-/* Offered only when this page is served by the Fuse Feud server (server.js). The server
-   runs the match; this page sends which keys are held and draws the states it is sent. */
-const net = { offered: false, urls: null, ws: null, want: null, id: 0, room: null, playing: false, me: null,
+/* A Fuse Feud server (server.js) runs the match; this page sends which keys are held and
+   draws the states it is sent. A page that a server hands out itself talks to that server.
+   Every other copy on the web, such as the app a phone installed from a plain web host,
+   talks to the public server below. A Claude page or a file opened from disk cannot reach
+   another site at all, so there the panel gives the web address instead. */
+const PUBLIC_SERVER = 'https://fuse-feud.onrender.com/';
+const WAKE_MS = 90000, REDIAL_MS = 3000; // a free host sleeps when idle and needs up to a minute to wake
+const WAKING = 'Waking the game server. This can take a minute.';
+const NO_ANSWER = 'The game server did not answer. Check your connection and try again.';
+const OFFLINE = 'This device is offline. Online play needs a connection.';
+const net = { mode: 'none', server: PUBLIC_SERVER, reach: '', asking: false, urls: null, ws: null, want: null, since: 0, redial: 0, slow: 0,
+  id: 0, room: null, playing: false, me: null,
   cur: null, curAt: 0, gap: 34, fresh: false, time0: 0, sent: '', lastState: '', walls: '', beat: 0 };
 const onUi = [];
 function onHint(t) { $('onHint').textContent = t; }
 function onName() { return cleanName($('onName').value) || 'Player'; }
 
-function netProbe() {
-  // The server marks the page it serves; a plain web host or a saved file gets no request at all.
-  if (!window.fetch || !/^https?:$/.test(location.protocol) || !document.querySelector('meta[name="fuse-feud-server"]')) return;
-  fetch('server-info', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(info => {
-    if (!info || info.fuseFeud !== 1) return;
-    net.offered = true; net.urls = Array.isArray(info.urls) ? info.urls : null;
-    $('onlineBtn').hidden = false;
-    const m = /^#room-([A-Za-z]{4})$/.exec(location.hash);
-    if (m && !$('menu').hidden) { openOnline(); $('onCode').value = m[1].toUpperCase(); }
-  }).catch(() => { /* not on a game server: local play only */ });
+function netInit() {
+  if (!window.WebSocket || !window.fetch) return; // also the case when the server runs this script without a page
+  const web = /^https?:$/.test(location.protocol) && !window.claude;
+  if (web && document.querySelector('meta[name="fuse-feud-server"]')) { net.mode = 'home'; net.server = new URL('.', location.href).href; }
+  else if (web) net.mode = 'away';
+  netLink();
+  window.addEventListener('hashchange', netLink);
+}
+function netLink() { // a link to a room opens the panel with the room's code filled in
+  const m = /^#room-([A-Za-z]{4})$/.exec(location.hash);
+  if (!m || net.mode === 'none' || net.room) return;
+  if (!$('menu').hidden) openOnline();
+  if (!$('online').hidden) $('onCode').value = m[1].toUpperCase();
+}
+/* Asks the server whether it is there and whether it takes this page. On a free host the
+   question is also what wakes it, so it goes out as soon as the panel opens. */
+function netAsk() {
+  if (net.reach || net.asking) return;
+  net.asking = true;
+  const dialling = () => !!(net.ws || net.redial);
+  const slow = setTimeout(() => { if (net.asking && !net.room && !dialling() && !$('online').hidden) onHint(WAKING); }, 1500);
+  fetch(net.server + 'server-info', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).then(info => {
+    if (!info || info.fuseFeud !== 1) throw new Error('not a game server');
+    net.urls = Array.isArray(info.urls) ? info.urls : null;
+    net.reach = info.ok === false ? 'refused' : 'ok';
+  }).catch(() => { net.reach = ''; }).then(() => {
+    clearTimeout(slow); net.asking = false;
+    if (net.reach === 'refused') netDrop();
+    if (net.room || $('online').hidden) return;
+    if (net.reach === 'refused') { onHint(''); refreshOnline(); }
+    else if (dialling()) return;
+    else if (net.reach) { if ($('onHint').textContent === WAKING) onHint(''); }
+    else onHint(navigator.onLine === false ? OFFLINE : NO_ANSWER);
+  });
 }
 function netSend(msg) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(msg)); }
 function netConnect(first) {
   if (net.ws && net.ws.readyState === 1) { netSend(first); return; }
+  if (navigator.onLine === false) { onHint(OFFLINE); return; }
   net.want = first;
-  if (net.ws && net.ws.readyState === 0) return;
-  let ws;
-  try {
-    const u = new URL('ws', location.href);
-    u.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'; u.hash = ''; u.search = '';
-    ws = new WebSocket(u.href);
-  } catch (e) { onHint('The server could not be reached.'); return; }
+  if (net.ws || net.redial) return; // already dialling: this goes out once the line is open
+  net.since = Date.now();
+  netAsk(); netDial(false);
+}
+function netDial(again) {
+  net.redial = 0;
+  let ws, opened = false;
+  try { ws = new WebSocket(net.server.replace(/^http/, 'ws') + 'ws'); } catch (e) { net.want = null; onHint(NO_ANSWER); return; }
   net.ws = ws;
-  onHint('Connecting.');
+  onHint(again ? WAKING : 'Connecting.');
+  clearTimeout(net.slow);
+  net.slow = setTimeout(() => { if (net.ws === ws && ws.readyState === 0) onHint(WAKING); }, 1500);
   ws.onopen = () => {
     if (net.ws !== ws) return;
+    opened = true; clearTimeout(net.slow);
     if (net.want) { netSend(net.want); net.want = null; }
     // A free host puts a quiet server to sleep. A word every few minutes while someone
     // sits in a room keeps it up; the server ignores what it says.
@@ -2559,7 +2599,21 @@ function netConnect(first) {
     try { m = JSON.parse(e.data); } catch (x) { return; }
     if (m && typeof m === 'object') netMessage(m);
   };
-  ws.onclose = () => { if (net.ws === ws) { net.ws = null; clearInterval(net.beat); if (net.room || net.playing) netGone('The connection to the server was lost.'); else onHint('The server could not be reached.'); } };
+  ws.onclose = () => {
+    if (net.ws !== ws) return;
+    net.ws = null; clearInterval(net.beat); clearTimeout(net.slow);
+    if (net.room || net.playing) { netGone('The connection to the server was lost.'); return; }
+    if (opened) return; // a quiet line dropped: the next button press dials again
+    // Not through yet: a sleeping server refuses or drops the first tries, so keep knocking.
+    if (net.want && navigator.onLine !== false && Date.now() - net.since < WAKE_MS) { onHint(WAKING); net.redial = setTimeout(() => netDial(true), REDIAL_MS); return; }
+    net.want = null;
+    onHint(navigator.onLine === false ? OFFLINE : NO_ANSWER);
+  };
+}
+function netDrop() { // stop trying to reach the server
+  net.want = null;
+  clearTimeout(net.redial); net.redial = 0; clearTimeout(net.slow);
+  if (net.ws && net.ws.readyState === 0) { const ws = net.ws; net.ws = null; try { ws.close(); } catch (e) { /* never opened */ } }
 }
 function netMessage(m) {
   switch (m.t) {
@@ -2728,9 +2782,10 @@ function netStopMatch() { // the match is over for this device: the demo plays o
 }
 
 /* The room: who sits where, bots, arena. The host decides; everyone picks a seat and a look. */
-function joinAddress() {
+function joinAddress() { // what the others open: this page, or the host's address on the home network
   const here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
-  return here && net.urls && net.urls.length ? net.urls[0] : location.origin;
+  if (net.mode === 'home' && here && net.urls && net.urls.length) return net.urls[0];
+  return (location.origin + location.pathname).replace(/index\.html$/, '').replace(/\/$/, '');
 }
 function buildOnline() {
   const box = $('onSeats');
@@ -2780,14 +2835,21 @@ function buildOnline() {
     try { navigator.clipboard.writeText(link).then(() => onHint('Link copied.'), shown); } catch (e) { shown(); }
   });
   $('onlineBtn').addEventListener('click', openOnline);
+  $('onLink').href = PUBLIC_SERVER; $('onLink').textContent = PUBLIC_SERVER.replace(/^https?:\/\/|\/$/g, '');
 }
 function refreshOnline() {
   const room = net.room;
   $('onJoin').hidden = !!room; $('onRoom').hidden = !room; $('onCopy').hidden = !room;
   $('onLeave').textContent = room ? 'Leave room' : 'Back';
   $('onTitle').textContent = room ? 'Room ' + room.code : 'Play online';
+  // Where no connection can be made, or the server turns this copy away, give the address that works.
+  const shut = !room && (net.mode === 'none' || net.reach === 'refused');
+  $('onElse').hidden = !shut; $('onNameRow').hidden = shut;
   if (!room) {
-    $('onSub').textContent = 'Everyone opens this same address in a browser and joins the same room.';
+    $('onJoin').hidden = shut;
+    $('onSub').textContent = net.mode === 'none' ? 'Online play needs the game opened from its web address. Open it there to play with others:'
+      : shut ? 'This copy of the game may not use the game server. Open the game here to play online:'
+      : 'Create a room and share its code, or join a room with a code you were given. Everyone plays on their own device.';
     $('onStart').hidden = true;
     return;
   }
@@ -2833,9 +2895,12 @@ function openOnline() {
   $('menu').hidden = true; $('online').hidden = false;
   if (!$('onName').value) { try { $('onName').value = cleanName(localStorage.getItem('fuse-feud-online-name')); } catch (e) { /* optional */ } }
   onHint(''); refreshOnline();
+  if (net.mode === 'none') { $('onLink').focus(); return; }
+  if (navigator.onLine === false) onHint(OFFLINE); else netAsk();
   ($('onName').value ? $('onCreate') : $('onName')).focus();
 }
 function closeOnline() {
+  netDrop();
   $('online').hidden = true; $('menu').hidden = false;
   refreshMenu(); $('onlineBtn').focus();
 }
@@ -2916,7 +2981,7 @@ function boot(data) {
   buildKeys();
   buildLooks();
   buildOnline();
-  netProbe();
+  netInit();
   resize();
   if (window.ResizeObserver) new ResizeObserver(resize).observe($('stage')); else window.addEventListener('resize', resize);
   if (document.fonts && document.fonts.load) { document.fonts.load("20px 'Bowlby One'").catch(() => {}); document.fonts.load("700 15px 'Barlow Semi Condensed'").catch(() => {}); }

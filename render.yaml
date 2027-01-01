@@ -19,3 +19,7 @@ services:
       # The version the server was tested on. Render sets PORT itself.
       - key: NODE_VERSION
         value: 22.14.0
+      # More sites whose copy of the game may play on this server, comma-separated.
+      # The copy on GitHub Pages is already let in by server.js (PAGE_ORIGINS).
+      # - key: ALLOWED_ORIGINS
+      #   value: https://example.org
