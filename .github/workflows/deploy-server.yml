@@ -30,15 +30,26 @@ jobs:
         env:
           HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
         run: |
-          if [ -z "$HOOK" ]; then
+          # Nothing of the secret is ever printed: only whether it has the right shape,
+          # and the numbers curl and Render answer with.
+          hook=$(printf '%s' "$HOOK" | tr -d '[:space:]') # a pasted address can carry a stray space or line break
+          if [ -z "$hook" ]; then
             echo "::error::The secret RENDER_DEPLOY_HOOK is not set, so Render was not asked to deploy."
             exit 1
           fi
-          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 60 --request POST "$HOOK" || true)
-          echo "Render answered ${status:-nothing}."
+          case "$hook" in
+            "${HOOK_PREFIX:-https://api.render.com/deploy/}"*) ;;
+            *)
+              echo "::error::The secret RENDER_DEPLOY_HOOK does not hold a Render deploy hook address. One starts with https://api.render.com/deploy/ . Copy it again in Render from the service's Settings, under Deploy Hook, and save the secret again."
+              exit 1 ;;
+          esac
+          code=0
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 60 --request POST "$hook") || code=$?
+          echo "Render answered ${status:-nothing} (curl ended with $code)."
           case "$status" in
             200|202) ;;
-            *) echo "::error::Render did not take the deploy request. Check that the secret holds the service's current deploy hook address."; exit 1 ;;
+            404) echo "::error::Render does not know this deploy hook. It was probably replaced: copy the current address from the service's Settings in Render and save the secret again."; exit 1 ;;
+            *) echo "::error::Render did not take the deploy request."; exit 1 ;;
           esac
 
       # The server reports the commit it was built from in /server-info. On a free plan
