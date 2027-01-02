@@ -484,6 +484,7 @@ input[type="text"] {
     <div class="row">
       <button class="go" id="onStart" type="button" hidden>Start match</button>
       <button class="btn" id="onCopy" type="button" hidden>Copy link</button>
+      <button class="btn" id="onKeys" type="button">Controls</button>
       <button class="btn" id="onLeave" type="button">Back</button>
     </div>
   </div>
@@ -628,7 +629,7 @@ const ARENAS = [
 
 const ITEM_TABLE = [['keg', 30], ['blast', 30], ['speed', 18], ['kick', 9], ['glove', 10], ['shield', 6], ['jinx', 9]];
 const ITEM_TOTAL = ITEM_TABLE.reduce((s, e) => s + e[1], 0);
-const ITEM_NAMES = { keg: 'Extra keg', blast: 'Bigger blast', speed: 'Speed', kick: 'Kick kegs', glove: 'Grab and throw', shield: 'Shield', jinx: 'Jinx (bad)' };
+const ITEM_NAMES = { keg: 'Extra keg', blast: 'Bigger blast', speed: 'Speed', kick: 'Kick kegs', glove: 'Grab and throw', shield: 'Shield', jinx: 'Jinx (bad, catching)' };
 const JINX_TEXT = { slow: 'Jinx: slow feet', reverse: 'Jinx: backwards', butter: 'Jinx: butterfingers', fizzle: 'Jinx: tiny blast' };
 const PICKUP_TEXT = { keg: '+1 keg', blast: 'Bigger blast', speed: 'Faster', kick: 'Kick', glove: 'Glove: press keg again to throw', shield: 'Shield' };
 
@@ -654,6 +655,7 @@ const PRESETS = [ // the first three are the starting layouts for players one, t
   { name: 'I J K L + Space', short: 'IJKL', up: 'KeyI', left: 'KeyJ', down: 'KeyK', right: 'KeyL', keg: 'Space' },
   { name: 'W A S D + Left Shift', short: 'WASD', up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD', keg: 'ShiftLeft' },
   { name: 'Arrows + Enter', short: 'Arrows', up: 'ArrowUp', left: 'ArrowLeft', down: 'ArrowDown', right: 'ArrowRight', keg: 'Enter' },
+  { name: 'Arrows + Space', short: 'Arrows', up: 'ArrowUp', left: 'ArrowLeft', down: 'ArrowDown', right: 'ArrowRight', keg: 'Space' },
   { name: 'W A S D + Space', short: 'WASD', up: 'KeyW', left: 'KeyA', down: 'KeyS', right: 'KeyD', keg: 'Space' },
   { name: 'I J K L + H', short: 'IJKL', up: 'KeyI', left: 'KeyJ', down: 'KeyK', right: 'KeyL', keg: 'KeyH' },
   { name: 'Arrows + Right Shift', short: 'Arrows', up: 'ArrowUp', left: 'ArrowLeft', down: 'ArrowDown', right: 'ArrowRight', keg: 'ShiftRight' },
@@ -1437,6 +1439,25 @@ function pickup(p, i) {
   sfx(it.type === 'jinx' ? 'jinx' : 'pickup');
 }
 
+/* A jinx is catching: a jinxed player who touches another passes it on. The other gets the
+   same jinx for as long as the first still has it, so the two shake it off together and
+   cannot hand it back and forth. A bot catches one of the two jinxes a bot can suffer. */
+const TOUCH = 0.5; // how close two players' centres are, in tiles, when they touch
+function spreadJinxes() {
+  for (const a of G.players) {
+    if (!a.alive || !a.jinx) continue;
+    for (const b of G.players) {
+      if (b === a || !b.alive || b.jinx) continue;
+      if (Math.abs(a.x - b.x) > TOUCH || Math.abs(a.y - b.y) > TOUCH) continue;
+      let type = a.jinx.type;
+      if (b.kind === 'bot') type = type === 'reverse' ? 'slow' : type === 'butter' ? 'fizzle' : type;
+      b.jinx = { type, t: a.jinx.t };
+      G.texts.push({ text: JINX_TEXT[type], x: b.x * T + T / 2, y: b.y * T, life: 1.2, bad: true });
+      sfx('jinx');
+    }
+  }
+}
+
 function updatePlayer(p, dt) {
   if (p.invuln > 0) p.invuln -= dt;
   if (p.jinx) { p.jinx.t -= dt; if (p.jinx.t <= 0) p.jinx = null; }
@@ -1608,6 +1629,7 @@ function tick(dt) {
     if (!G.hail && G.roundTime <= 0) { G.hail = true; G.alertT = 2.4; sfx('siren'); }
     if (G.hail) updateHail(dt, G.endTimer < 0); // no new hail once the round is being decided
     for (const p of G.players) if (p.alive) updatePlayer(p, dt);
+    spreadJinxes();
     updateBombs(dt); updateFlames(dt); updateFlying(dt); checkDeaths();
     let alive = 0;
     for (const p of G.players) if (p.alive) alive++;
@@ -2230,7 +2252,8 @@ function refreshLegend() {
     if (tail) text(sp, tail);
     box.appendChild(sp);
   };
-  const seats = net.playing ? net.mine.map(p => p.slot) : humanSeats();
+  const mine = netSeats();
+  const seats = net.playing ? net.mine.map(p => p.slot) : onlineUp ? (mine.length ? mine : [0]) : humanSeats();
   if (seats.length === 1) { line('', 0, ' move, ', ' drops a keg'); line('or ', 1, ' and ', ''); }
   else seats.forEach((slot, h) => line(ROSTER[slot].name + ': ', h, ' and ', ''));
   box.appendChild(el('span', null, 'Glove: stand on a keg and press the keg key again to throw it'));
@@ -2314,13 +2337,20 @@ function closeLooks() {
 const keyUi = [];
 let capturing = null, swallowKey = '', keysFrom = 'menu', keysOpener = null;
 function humanSeats() { const a = []; settings.slots.forEach((s, i) => { if (s === 'human') a.push(i); }); return a; }
+let onlineUp = false; // true while the online panel or an online match is up
+function keySeats() { return onlineUp ? netSeats() : humanSeats(); } // the seats the key sets belong to
+// Online and not seated yet, the panel shows what someone alone on this device will get.
+const NO_SEAT = { name: 'Player 1', color: '#2b5b66' };
+const soloKeys = () => { const n = keySeats().length; return n === 1 || (onlineUp && !n); };
 function setOwner(s) {
-  const seats = humanSeats(), slot = seats.length === 1 ? (s < 2 ? seats[0] : -1) : (s < seats.length ? seats[s] : -1);
+  const seats = keySeats();
+  if (onlineUp && !seats.length) return s < 2 ? NO_SEAT : null;
+  const slot = seats.length === 1 ? (s < 2 ? seats[0] : -1) : (s < seats.length ? seats[s] : -1);
   return slot >= 0 ? ROSTER[slot] : null;
 }
 function setTitle(s) {
   const R = setOwner(s);
-  return !R ? 'Player ' + (s + 1) : humanSeats().length === 1 && s === 1 ? R.name + '\u2019s second set' : R.name;
+  return !R ? 'Player ' + (s + 1) : soloKeys() && s === 1 ? R.name + '\u2019s second set' : R.name;
 }
 function keysHint(t) { $('keysHint').textContent = t; }
 function buildKeys() {
@@ -2355,7 +2385,7 @@ function buildKeys() {
     card.appendChild(head); card.appendChild(row); box.appendChild(card);
     keyUi.push({ card, who, note, sel, custom, btn });
   }
-  for (const id of ['keysBtn', 'scoreKeysBtn', 'pauseKeysBtn']) $(id).addEventListener('click', openKeys);
+  for (const id of ['keysBtn', 'scoreKeysBtn', 'pauseKeysBtn', 'onKeys']) $(id).addEventListener('click', openKeys);
   $('keysDone').addEventListener('click', closeKeys);
   $('keysReset').addEventListener('click', () => {
     capturing = null; settings.keys = defaultKeys();
@@ -2370,7 +2400,7 @@ function buildKeys() {
   } catch (e) { /* optional */ }
 }
 function refreshKeys() {
-  const solo = humanSeats().length === 1;
+  const solo = soloKeys();
   keyUi.forEach((u, s) => {
     const R = setOwner(s), K = settings.keys[s];
     u.card.style.setProperty('--c', R ? R.color : '#2b5b66');
@@ -2392,6 +2422,7 @@ function updateSeats() { bindKeys(); buildHud(); updateHud(true); }
 function keysChanged() {
   settings.keyNames = cleanNames(settings.keyNames, settings.keys);
   saveSettings(); bindKeys(); refreshKeys(); refreshMenu();
+  if (onlineUp) refreshOnline(); // the seats in the room show their keys
   if (!G.demo) { buildHud(); updateHud(true); }
 }
 function captureKey(e) {
@@ -2413,7 +2444,7 @@ function captureKey(e) {
 }
 function openKeys(e) {
   keysOpener = e && e.currentTarget;
-  keysFrom = ['pause', 'scores', 'menu'].find(id => !$(id).hidden) || 'menu';
+  keysFrom = ['pause', 'scores', 'online', 'menu'].find(id => !$(id).hidden) || 'menu';
   $(keysFrom).hidden = true; $('keys').hidden = false;
   capturing = null; keysHint(''); refreshKeys();
   $('keysDone').focus();
@@ -2793,7 +2824,9 @@ function netStopMatch() { // the match is over for this device: the demo plays o
 }
 
 /* The room: who sits where, bots, arena. The host decides; everyone picks a seat and a look.
-   One device can seat up to three players, each on their own set of keys. */
+   One device, the host's or a guest's, can seat up to three players, each on their own set
+   of keys. A phone has one stick and no keys, so it seats one. */
+const touchOnly = () => !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches && !window.matchMedia('(any-pointer: fine)').matches;
 function joinAddress() { // what the others open: this page, or the host's address on the home network
   const here = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   if (net.mode === 'home' && here && net.urls && net.urls.length) return net.urls[0];
@@ -2867,7 +2900,7 @@ function refreshOnline() {
   $('onTitle').textContent = room ? 'Room ' + room.code : 'Play online';
   // Where no connection can be made, or the server turns this copy away, give the address that works.
   const shut = !room && (net.mode === 'none' || net.reach === 'refused');
-  $('onElse').hidden = !shut; $('onNameRow').hidden = shut || !!room; // in a room the name sits with the look
+  $('onElse').hidden = !shut; $('onKeys').hidden = shut; $('onNameRow').hidden = shut || !!room; // in a room the name sits with the look
   if (!room) {
     $('onJoin').hidden = shut;
     $('onSub').textContent = net.mode === 'none' ? 'Online play needs the game opened from its web address. Open it there to play with others:'
@@ -2893,7 +2926,7 @@ function refreshOnline() {
     u.txt.textContent = mine ? (seats.length > 1 && k >= 0 && k < 3 ? 'You \u00b7 ' + setSummary(k) : host ? 'You, the host' : 'You')
       : !free ? (room.host === s.client ? 'Player, the host' : 'Player')
       : s.kind === 'bot' ? (LEVEL_NAMES[s.level] || 'Medium') + ' bot' : s.kind === 'off' ? 'Off' : 'Open seat';
-    u.btn.hidden = !lobby || !(mine || (free && s.kind === 'open' && seats.length < local));
+    u.btn.hidden = !lobby || !(mine || (free && s.kind === 'open' && seats.length < (touchOnly() ? 1 : local)));
     u.btn.textContent = mine ? 'Stand up' : seats.length ? 'Add a player' : 'Sit here';
     u.btn.title = mine || !seats.length ? '' : 'Another player on this device, with their own keys';
   });
@@ -2930,15 +2963,17 @@ function refreshOnline() {
   }
 }
 function openOnline() {
+  onlineUp = true;
   $('menu').hidden = true; $('online').hidden = false;
   if (!$('onName').value) { try { $('onName').value = cleanName(localStorage.getItem('fuse-feud-online-name')); } catch (e) { /* optional */ } }
-  onHint(''); refreshOnline();
+  onHint(''); refreshOnline(); refreshLegend();
   if (net.mode === 'none') { $('onLink').focus(); return; }
   if (navigator.onLine === false) onHint(OFFLINE); else netAsk();
   ($('onName').value ? $('onCreate') : $('onName')).focus();
 }
 function closeOnline() {
   netDrop();
+  onlineUp = false;
   $('online').hidden = true; $('menu').hidden = false;
   refreshMenu(); $('onlineBtn').focus();
 }

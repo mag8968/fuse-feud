@@ -194,7 +194,7 @@ function makeRoom() {
     acc: 0, last: 0, steps: 0, nextAt: 0, endAt: 0, sounds: [], sparks: [],
   };
   for (let i = 0; i < SEATS; i++) {
-    room.seats.push({ kind: i < 4 ? 'open' : 'off', level: 'normal', client: 0 });
+    room.seats.push({ kind: 'open', level: 'normal', client: 0 }); // all six open, so a guest's device can seat more than one too
     room.looks.push({ name: '', tint: i % TINTS, style: 'spider' });
   }
   rooms.set(room.code, room);

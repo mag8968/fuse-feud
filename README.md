@@ -47,11 +47,14 @@ Each device uses its own keyboard, or the on-screen stick and keg button on a
 phone or tablet. Someone who leaves mid-match is replaced by a bot from the next
 round.
 
-Up to three people can share one device: after taking a seat, choose **Add a
-player** on another open seat. Each of them gets one of the three key sets,
-shown on their seat, and their own name, avatar and colour under **Look of**.
-On a touch screen the stick steers the first of them; the others need a
-keyboard.
+Up to three people can share one device, the host's or a guest's: after taking
+a seat, choose **Add a player** on another open seat. Each of them gets one of
+the three key sets, shown on their seat, and their own name, avatar and colour
+under **Look of**. A phone has one stick and no keys, so it seats one player.
+
+A new room starts with all six seats open. **Controls** on the online screen
+changes the keys before the match; during a match the same button is in the
+panel that **Leave** opens.
 
 A game server runs the match. Which one a copy of the game talks to:
 
@@ -149,12 +152,16 @@ Default keys, all changeable under **Controls** on the setup screen:
 
 Someone playing alone can use either of the first two sets. `P` pauses and `M`
 mutes. On a touch screen a stick and a keg button appear under the arena.
+Online play uses the same keys. The ready-made layouts to pick from include
+Arrows + Space.
 
 ## What is in it
 
 - Four arenas plus a shuffle option, with conveyor belts and strongboxes.
 - Pickups: extra keg, bigger blast, speed, kick, grab-and-throw glove, shield,
   and a jinx that is flung to another tile the first time a blast hits it.
+- A jinx is catching: a jinxed player who touches another passes it on, and the
+  two shake it off at the same moment.
 - A thrown keg flies up to three tiles, over crates and players but never over
   stone. A kick works on any keg in the next tile that has room to slide.
 - A player who is knocked out drops their pickups, which scatter across the board.
