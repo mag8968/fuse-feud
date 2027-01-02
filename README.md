@@ -119,7 +119,16 @@ plan through `render.yaml`:
    `node server.js`, and shows its address, `https://<name>.onrender.com`.
 
 Players can open that address, and the game can be installed on phones from
-there as described above. Every push to `main` puts the new version online.
+there as described above.
+
+Every push to `main` puts the new version online. GitHub Pages rebuilds by
+itself. For the server, the workflow `.github/workflows/deploy-server.yml` asks
+Render to deploy and then waits until the server reports the pushed commit
+(`build` in `/server-info`), so a green check on the commit means the server
+runs it. Render's own automatic deploy was not reliable for this service. The
+workflow needs one repository secret, `RENDER_DEPLOY_HOOK`: the address shown
+in Render under the service's **Settings**, **Deploy Hook**. Treat that address
+like a password; anyone who has it can trigger a deploy.
 
 Two addresses tie the copies together. If the server moves, change
 `PUBLIC_SERVER` in `index.html`, which is where the other copies look for it. If

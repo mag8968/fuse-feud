@@ -1,0 +1,60 @@
+# Puts every push to main onto the game server at Render, and checks that it got there.
+#
+# Render's own automatic deploy proved unreliable for this service, so this asks for
+# the deploy directly, through the service's deploy hook. The hook address is a secret.
+# Copy it in Render from the service's Settings, under Deploy Hook, and save it in this
+# repository under Settings > Secrets and variables > Actions as RENDER_DEPLOY_HOOK.
+name: Deploy the game server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# A newer push replaces a deploy that is still being waited for.
+concurrency:
+  group: deploy-game-server
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  SERVER: https://fuse-feud.onrender.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Ask Render to deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::The secret RENDER_DEPLOY_HOOK is not set, so Render was not asked to deploy."
+            exit 1
+          fi
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 60 --request POST "$HOOK" || true)
+          echo "Render answered ${status:-nothing}."
+          case "$status" in
+            200|202) ;;
+            *) echo "::error::Render did not take the deploy request. Check that the secret holds the service's current deploy hook address."; exit 1 ;;
+          esac
+
+      # The server reports the commit it was built from in /server-info. On a free plan
+      # a deploy takes a few minutes; the old version keeps answering until the new one is up.
+      - name: Wait until the server runs this commit
+        run: |
+          tries=${TRIES:-60}
+          for try in $(seq 1 "$tries"); do
+            build=$(curl --silent --max-time 90 "$SERVER/server-info" | grep -o '"build":"[0-9a-f]*"' | cut -d'"' -f4 || true)
+            # Render may give the commit in full or shortened: either way it starts this one.
+            if [ "${#build}" -ge 7 ] && [ "${GITHUB_SHA#"$build"}" != "$GITHUB_SHA" ]; then
+              echo "The server runs $GITHUB_SHA."
+              exit 0
+            fi
+            echo "Try $try of $tries: the server runs ${build:-an older build}."
+            sleep "${PAUSE:-10}"
+          done
+          echo "::error::The server still does not run $GITHUB_SHA. Look at the service's Events in Render."
+          exit 1

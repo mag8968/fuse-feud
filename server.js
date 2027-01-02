@@ -30,6 +30,9 @@ const GAME_FILE = path.join(__dirname, 'index.html');
 /* Sites whose pages may play here besides the page this server hands out itself: the
    copy of the game on GitHub Pages, which is also what a phone installs as an app.
    ALLOWED_ORIGINS adds more, for a copy of the game kept somewhere else. */
+// On Render: the commit this server was built from. /server-info reports it, so the
+// deploy workflow (.github/workflows/deploy-server.yml) can tell when a push is live.
+const BUILD = /^[0-9a-f]{7,40}$/.test(process.env.RENDER_GIT_COMMIT || '') ? process.env.RENDER_GIT_COMMIT : '';
 const PAGE_ORIGINS = ['https://mag8968.github.io']
   .concat((process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
 
@@ -502,6 +505,7 @@ const server = http.createServer((req, res) => {
     // addresses, so it can show them to the host. Behind a hosting service's proxy
     // nobody is told.
     const info = { fuseFeud: 1, ok: originAllowed(req) };
+    if (BUILD) info.build = BUILD;
     if (ownPage(req) && isLoopback(req.socket.remoteAddress) && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(req.headers.host || '')) info.urls = lanUrls();
     body = Buffer.from(JSON.stringify(info)); type = 'application/json';
     base['Access-Control-Allow-Origin'] = '*';
